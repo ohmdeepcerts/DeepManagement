@@ -1296,7 +1296,19 @@ tr:hover>td{background:var(--card2);transition:background 0.15s;}
         <div class="card" style="margin-top:13px;"><div class="ch"><div class="ct">Bank Account Names</div></div><div class="cb"><div id="bankList" style="display:flex;flex-direction:column;gap:7px;margin-bottom:11px;"></div><div style="display:flex;gap:7px;"><input type="text" id="newBank" placeholder="e.g. GB Electrical" style="flex:1;padding:7px 10px;border:1px solid var(--bdr);border-radius:var(--rs);font-size:13px;color:var(--txt);background:var(--card);font-family:inherit;outline:none;"><button class="btn btn-p btn-sm" onclick="addBank()"><i class="fa-solid fa-plus"></i>Add</button></div></div></div>
       </div>
       <div class="sett-sec" id="settTab-pay"><div class="card"><div class="cb"><div class="fg fg3"><div class="fgl"><label>Default OT Multiplier</label><input type="number" id="sOTMult" min="1" max="5" step="0.1" placeholder="1.5"></div><div class="fgl"><label>Saturday ×</label><input type="number" id="sSat" min="1" max="5" step="0.1" placeholder="1.0"></div><div class="fgl"><label>Sunday ×</label><input type="number" id="sSun" min="1" max="5" step="0.1" placeholder="1.0"></div></div><p style="font-size:12px;color:var(--txtm);margin-top:9px;">Each employee can override in their profile.</p></div></div></div>
-      <div class="sett-sec" id="settTab-exp"><div class="card"><div class="ch"><div class="ct">Default Categories</div></div><div class="cb"><div id="catList" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:11px;"></div><div style="display:flex;gap:7px;"><input type="text" id="newCat" placeholder="e.g. Fuel" style="flex:1;padding:7px 10px;border:1px solid var(--bdr);border-radius:var(--rs);font-size:13px;color:var(--txt);background:var(--card);font-family:inherit;outline:none;"><button class="btn btn-p btn-sm" onclick="addCat()"><i class="fa-solid fa-plus"></i>Add</button></div></div></div></div>
+      <div class="sett-sec" id="settTab-exp">
+        <div class="card">
+          <div class="ch"><div class="ct">Default Categories</div><div class="cs">These appear in the category dropdown and are used by the AI receipt scanner</div></div>
+          <div class="cb"><div id="catList" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:11px;"></div><div style="display:flex;gap:7px;"><input type="text" id="newCat" placeholder="e.g. Fuel" style="flex:1;padding:7px 10px;border:1px solid var(--bdr);border-radius:var(--rs);font-size:13px;color:var(--txt);background:var(--card);font-family:inherit;outline:none;" onkeydown="if(event.key==='Enter')addCat()"><button class="btn btn-p btn-sm" onclick="addCat()"><i class="fa-solid fa-plus"></i>Add</button></div></div>
+        </div>
+        <div class="card" style="margin-top:13px;">
+          <div class="ch">
+            <div><div class="ct"><i class="fa-solid fa-layer-group" style="color:var(--acc);margin-right:6px;"></i>Category Manager</div><div class="cs">Usage stats · merge duplicates · rename · fix orphans</div></div>
+            <button class="btn btn-o btn-sm" onclick="renderCatManager()"><i class="fa-solid fa-rotate"></i>Refresh</button>
+          </div>
+          <div class="cb" id="catManagerBody"><div style="font-size:12px;color:var(--txtm);">Click Refresh to load usage stats from your expenses.</div></div>
+        </div>
+      </div>
       <div class="sett-sec" id="settTab-ai">
         <div class="card">
           <div class="ch"><div><div class="ct"><i class="fa-solid fa-wand-magic-sparkles" style="color:var(--acc);margin-right:6px;"></i>AI Receipt Scanning</div><div class="cs">Powers the "Auto-fill from Receipt" button employees see when adding an expense</div></div></div>
@@ -2203,7 +2215,12 @@ function calcPay(emp,rec){
   const satM=isSat(dt)?(emp.sat_mult!=null&&emp.sat_mult!==''?parseFloat(emp.sat_mult):1):1;
   const sunM=isSun(dt)?(emp.sun_mult!=null&&emp.sun_mult!==''?parseFloat(emp.sun_mult):1):1;
   const wkM=sunM>1?sunM:satM>1?satM:1;
-  const ot=parseFloat(rec.overtime)||0;
+  const _recOT=parseFloat(rec.overtime)||0;
+  // Auto-infer OT for daily workers: if hours > contracted and OT wasn't explicitly recorded,
+  // treat the excess as overtime (so the ot_mult setting is respected automatically).
+  const _wH=parseFloat(rec.hours)||0;
+  const _cH=parseFloat(emp.contracted_hours)||CONFIG_APP.DEFAULT_HOURS;
+  const ot=(emp.pay_type==='daily'&&_recOT===0&&_wH>_cH)?_wH-_cH:_recOT;
 
   // OT Rate: 0 mult/flat = OT hours tracked but paid £0
   let otRate=0;
@@ -4666,6 +4683,36 @@ function ledMerchantKeydown(e,inp,rowId){
 }
 function hideLedAC(){var ac=document.getElementById('ledAC');if(ac)ac.style.display='none';}
 
+var _ledCatACTarget=null;
+function ledCatAC(inp,rowId){
+  _ledCatACTarget=rowId;
+  const q=(inp.value||'').toLowerCase().trim();
+  const cats=cfg.categories||[];
+  const matches=q?cats.filter(c=>c.toLowerCase().includes(q)):cats;
+  if(!matches.length){hideLedCatAC();return;}
+  let ac=document.getElementById('ledCatACDiv');
+  if(!ac){
+    ac=document.createElement('div');
+    ac.id='ledCatACDiv';
+    ac.style.cssText='display:none;position:fixed;background:var(--card);border:1px solid var(--bdr);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.18);z-index:9999;max-height:220px;overflow-y:auto;min-width:140px;';
+    document.body.appendChild(ac);
+  }
+  const rect=inp.getBoundingClientRect();
+  ac.style.left=rect.left+'px';
+  ac.style.top=(rect.bottom+4)+'px';
+  ac.style.minWidth=Math.max(140,rect.width)+'px';
+  ac.style.display='block';
+  ac.innerHTML=matches.map(cat=>{
+    const cs=getCatStyle(cat);
+    return`<div data-cat="${cat.replace(/"/g,'&quot;')}" onmousedown="event.preventDefault();pickLedCat('${rowId}',this.dataset.cat);hideLedCatAC();" style="padding:7px 10px;cursor:pointer;" onmouseover="this.style.background='var(--card2)'" onmouseout="this.style.background=''"><span style="padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;${cs}">${cat}</span></div>`;
+  }).join('');
+}
+function hideLedCatAC(){var ac=document.getElementById('ledCatACDiv');if(ac)ac.style.display='none';}
+function pickLedCat(rowId,cat){
+  const inp=document.querySelector('#ledrow-'+rowId+' .cat-inp')||document.querySelector('[data-exp-id="'+rowId+'"] .cat-inp');
+  if(inp){inp.value=cat;inp.style.cssText=getCatStyle(cat);updateExp(rowId,'category',cat);}
+}
+
 var _ledgerTyping=false;
 var _ledgerTypingTimer=null;
 function markLedgerTyping(){
@@ -4816,14 +4863,14 @@ function buildLedRow(row,i,running,C,isEx,totalRows,isBlankRow,isDup=false){
       <td style="text-align:center;width:24px;"><span style="font-size:10px;color:var(--txtm);">+</span></td>
       <td><input type="date" class="shi" value="${row.date||''}" ${isEx?'disabled':''} onchange="checkExpDateChange('${row.id}',this.value)" onfocus="this.closest('tr').style.opacity='1'" onblur="this.closest('tr').style.opacity=this.value?'1':'0.45'"></td>
       <td>
-        <input type="text" class="shi" placeholder="Type to add new expense..." value="" ${isEx?'disabled':''} autocomplete="off" oninput="updateExp('${row.id}','merchant',this.value);this.closest('tr').style.opacity='1';checkAutoNextRow('${row.id}',${i<0?0:i},${totalRows||1});ledMerchantAC(this,'${row.id}')" onblur="setTimeout(hideLedAC,200)">
+        <input type="text" class="shi" placeholder="Type to add new expense..." value="" ${isEx?'disabled':''} autocomplete="off" oninput="updateExp('${row.id}','merchant',this.value);this.closest('tr').style.opacity='1';checkAutoNextRow('${row.id}',${i<0?0:i},${totalRows||1});ledMerchantAC(this,'${row.id}')" onblur="setTimeout(hideLedAC,200)" onkeydown="ledKeyNav(event,'${row.id}','merchant')">
         <div style="display:flex;align-items:center;gap:4px;margin-top:3px;"><label title="Attach receipt" style="width:22px;height:22px;border-radius:5px;border:1px dashed var(--bdr);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:var(--txtm);font-size:10px;"><i class="fa-solid fa-paperclip"></i><input type="file" accept="image/*,.pdf,.xlsx,.xls,.doc,.docx" style="display:none;" onchange="uploadLedReceipt('${row.id}',this)"></label>
         <button type="button" title="Paste receipt from clipboard" onclick="pasteAdminReceipt('${row.id}')" style="background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.25);border-radius:6px;padding:3px 7px;cursor:pointer;color:var(--acc);font-size:11px;margin-left:4px;"><i class="fa-solid fa-clipboard"></i></button>
         ${row.receipt_url?`<button type="button" id="ledScanBtn-${row.id}" title="Auto-fill from Receipt (AI)" onclick="scanLedReceiptWithAI('${row.id}')" style="background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:6px;padding:3px 7px;cursor:pointer;color:#7c3aed;font-size:11px;margin-left:4px;"><i class="fa-solid fa-wand-magic-sparkles"></i></button>`:''}
       </div></td>
-      <td><input type="text" class="shi cat-inp" list="ledCatList" placeholder="Category" value="" style="" ${isEx?'disabled':''} oninput="updateExp('${row.id}','category',this.value);this.style.cssText=getCatStyle(this.value)" onfocus="this.closest('tr').style.opacity='1'"></td>
+      <td><input type="text" class="shi cat-inp" placeholder="Category" value="" style="" ${isEx?'disabled':''} oninput="updateExp('${row.id}','category',this.value);this.style.cssText=getCatStyle(this.value);ledCatAC(this,'${row.id}')" onfocus="this.closest('tr').style.opacity='1';ledCatAC(this,'${row.id}')" onblur="setTimeout(hideLedCatAC,150);ledCatBlur('${row.id}',this.value)" onkeydown="ledKeyNav(event,'${row.id}','category')"></td>
       <td><div class="tc" id="tc-${row.id}">${tagsHtml}</div></td>
-      <td><input type="text" inputmode="decimal" class="shi amt-i" placeholder="0.00" value="" ${isEx?'disabled':''} onfocus="markLedgerTyping();this.closest('tr').style.opacity='1'" oninput="markLedgerTyping();sanitizeAmountInput(this);updateExp('${row.id}','amount',parseFloat(this.value)||0);this.closest('tr').style.opacity='1'" onblur="setTimeout(function(){_ledgerTyping=false;},400)"></td>
+      <td><input type="text" inputmode="decimal" class="shi amt-i" placeholder="0.00" value="" ${isEx?'disabled':''} onfocus="markLedgerTyping();this.closest('tr').style.opacity='1'" oninput="markLedgerTyping();sanitizeAmountInput(this);updateExp('${row.id}','amount',parseFloat(this.value)||0);this.closest('tr').style.opacity='1'" onblur="setTimeout(function(){_ledgerTyping=false;},400)" onkeydown="ledKeyNav(event,'${row.id}','amount')"></td>
       <td class="run-t" style="color:transparent;">—</td>
       <td style="text-align:center;white-space:nowrap;">
         <button class="ra-btn del" onclick="deleteLedRow('${row.id}')" title="Delete" style="opacity:0.5;"><i class="fa-solid fa-trash-alt"></i></button>
@@ -4838,14 +4885,14 @@ function buildLedRow(row,i,running,C,isEx,totalRows,isBlankRow,isDup=false){
     <td style="text-align:center;width:24px;"><span style="font-size:11px;color:var(--txtm);">${i+1}</span>${stBadge}</td>
     <td><input type="date" class="shi" value="${row.date||''}" ${isEx?'disabled':''} onchange="checkExpDateChange('${row.id}',this.value)"></td>
     <td>
-      <input type="text" class="shi" placeholder="Merchant / Supplier..." value="${(row.merchant||'').replace(/"/g,'&quot;')}" ${isEx?'disabled':''} autocomplete="off" oninput="updateExp('${row.id}','merchant',this.value);checkAutoNextRow('${row.id}',${i},${totalRows||1});ledMerchantAC(this,'${row.id}')" onblur="setTimeout(hideLedAC,200)">${dupBadge}
+      <input type="text" class="shi" placeholder="Merchant / Supplier..." value="${(row.merchant||'').replace(/"/g,'&quot;')}" ${isEx?'disabled':''} autocomplete="off" oninput="updateExp('${row.id}','merchant',this.value);checkAutoNextRow('${row.id}',${i},${totalRows||1});ledMerchantAC(this,'${row.id}')" onblur="setTimeout(hideLedAC,200)" onkeydown="ledKeyNav(event,'${row.id}','merchant')">${dupBadge}
       <div style="display:flex;align-items:center;gap:4px;margin-top:3px;">${row.receipt_url?`<div onclick="openLightbox('${row.receipt_url}')" style="width:30px;height:30px;border-radius:5px;border:1px solid var(--bdr);overflow:hidden;cursor:pointer;flex-shrink:0;background:var(--card2);display:flex;align-items:center;justify-content:center;position:relative;"><img src="${row.receipt_url}" style="width:100%;height:100%;object-fit:cover;position:absolute;" onerror="this.style.display='none'"><i class="fa-solid fa-file-image" style="font-size:14px;color:var(--acc);"></i></div><a href="${row.receipt_url}" target="_blank" title="Open receipt" style="font-size:10px;color:var(--acc);"><i class="fa-solid fa-eye"></i></a>`:''}<label title="${row.receipt_url?'Replace receipt':'Attach receipt'}" style="width:22px;height:22px;border-radius:5px;border:1px dashed ${row.receipt_url?'var(--acc)':'var(--bdr)'};display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:${row.receipt_url?'var(--acc)':'var(--txtm)'};font-size:10px;"><i class="fa-solid fa-paperclip"></i><input type="file" accept="image/*,.pdf,.xlsx,.xls,.doc,.docx" style="display:none;" onchange="uploadLedReceipt('${row.id}',this)"></label>${row.receipt_url?`<button type="button" id="ledScanBtn-${row.id}" title="Auto-fill from Receipt (AI)" onclick="scanLedReceiptWithAI('${row.id}')" style="background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.3);border-radius:6px;padding:3px 7px;cursor:pointer;color:#7c3aed;font-size:11px;"><i class="fa-solid fa-wand-magic-sparkles"></i></button>`:''}</div>
       ${row.items?`<div onclick="editLedItems('${row.id}','${(row.items||'').replace(/'/g,"\\'").replace(/"/g,'&quot;')}')" title="Click to edit items" style="font-size:10px;color:var(--acc);margin-top:1px;cursor:pointer;"><i class="fa-solid fa-list" style="font-size:9px;margin-right:2px;"></i>${row.items}</div>`:!isEx?`<div onclick="editLedItems('${row.id}','')" style="font-size:10px;color:var(--txtm);margin-top:1px;cursor:pointer;opacity:0.6;"><i class="fa-solid fa-plus" style="font-size:8px;"></i> Add items</div>`:''}
       ${row.notes?`<div style="font-size:10px;color:var(--txtm);margin-top:1px;font-style:italic;">"${row.notes}"</div>`:''}
     </td>
-    <td><input type="text" class="shi cat-inp" list="ledCatList" placeholder="Category" value="${(row.category||'').replace(/"/g,'&quot;')}" style="${catStyle}" ${isEx?'disabled':''} oninput="updateExp('${row.id}','category',this.value);this.style.cssText=getCatStyle(this.value)"></td>
+    <td><input type="text" class="shi cat-inp" placeholder="Category" value="${(row.category||'').replace(/"/g,'&quot;')}" style="${catStyle}" ${isEx?'disabled':''} oninput="updateExp('${row.id}','category',this.value);this.style.cssText=getCatStyle(this.value);ledCatAC(this,'${row.id}')" onfocus="ledCatAC(this,'${row.id}')" onblur="setTimeout(hideLedCatAC,150);ledCatBlur('${row.id}',this.value)" onkeydown="ledKeyNav(event,'${row.id}','category')"></td>
     <td><div class="tc" id="tc-${row.id}">${tagsHtml}</div></td>
-    <td><input type="text" inputmode="decimal" class="shi amt-i" placeholder="0.00" value="${row.amount===0?'':row.amount}" ${isEx?'disabled':''} onfocus="markLedgerTyping()" oninput="markLedgerTyping();sanitizeAmountInput(this);updateExp('${row.id}','amount',parseFloat(this.value)||0)" onblur="setTimeout(function(){_ledgerTyping=false;},400)"></td>
+    <td><input type="text" inputmode="decimal" class="shi amt-i" placeholder="0.00" value="${row.amount===0?'':row.amount}" ${isEx?'disabled':''} onfocus="markLedgerTyping()" oninput="markLedgerTyping();sanitizeAmountInput(this);updateExp('${row.id}','amount',parseFloat(this.value)||0)" onblur="setTimeout(function(){_ledgerTyping=false;},400)" onkeydown="ledKeyNav(event,'${row.id}','amount')"></td>
     <td class="run-t">${C}${running.toFixed(2)}</td>
     <td style="text-align:center;white-space:nowrap;">
       ${st==='approved'?`<span style="font-size:11px;font-weight:600;background:var(--grnl);color:var(--grn);padding:3px 10px;border-radius:20px;margin-right:6px;display:inline-block;">Approved</span>`:''}
@@ -5009,6 +5056,43 @@ async function updateExp(id,field,val){
       }
     }
   },900);
+}
+function ledKeyNav(e,rowId,field){
+  if(e.key==='Escape'&&field==='category'){hideLedCatAC();return;}
+  const fwd=(e.key==='Enter')||(e.key==='Tab'&&!e.shiftKey);
+  const bwd=e.key==='Tab'&&e.shiftKey;
+  if(!fwd&&!bwd)return;
+  if(field==='category')hideLedCatAC();
+  const order=['merchant','category','amount'];
+  const idx=order.indexOf(field);
+  const tr=e.target.closest('tr');if(!tr)return;
+  if(fwd){
+    if(idx<order.length-1){
+      e.preventDefault();
+      const nxt=tr.querySelector(order[idx+1]==='category'?'.cat-inp':'.amt-i');
+      if(nxt){nxt.focus();nxt.select();}
+    }else{
+      e.preventDefault();
+      const nxtTr=tr.nextElementSibling;
+      if(nxtTr){
+        const nxt=nxtTr.querySelector('td:nth-child(3) input[type="text"]');
+        if(nxt){nxt.focus();nxt.select();}
+      }else{
+        addLedRowSilent().then(()=>{
+          const rows=document.querySelectorAll('#ledBody tr');if(!rows.length)return;
+          const last=rows[rows.length-1];
+          const inp=last.querySelector('td:nth-child(3) input[type="text"]');
+          if(inp){inp.focus();inp.select();inp.scrollIntoView({behavior:'smooth',block:'nearest'});}
+        });
+      }
+    }
+  }else{
+    if(idx>0){
+      e.preventDefault();
+      const prv=tr.querySelector(order[idx-1]==='merchant'?'td:nth-child(3) input[type="text"]':'.cat-inp');
+      if(prv){prv.focus();prv.select();}
+    }
+  }
 }
 var _autoAddingRow=false;
 var _cleaningBlanks=false;
@@ -5790,7 +5874,8 @@ async function renderEmpReport(){
   const present=mRecs.filter(r=>isP(r.status)&&isWDFor(emp,new Date(r.date+'T00:00:00'))).length;
   const absent=mRecs.filter(r=>r.status==='A').length;
   const totalH=mRecs.reduce((s,r)=>s+(parseFloat(r.hours)||0),0);
-  const totalOT=mRecs.reduce((s,r)=>s+(parseFloat(r.overtime)||0),0);
+  const _ch_ot=parseFloat(emp.contracted_hours)||CONFIG_APP.DEFAULT_HOURS;
+  const totalOT=mRecs.reduce((s,r)=>{if(!isP(r.status))return s;const _rOT=parseFloat(r.overtime)||0,_rH=parseFloat(r.hours)||0;return s+((emp.pay_type==='daily'&&_rOT===0&&_rH>_ch_ot)?_rH-_ch_ot:_rOT);},0);
   const presentDays=mRecs.filter(function(r){return isP(r.status);}).length;
   const contractedH=parseFloat(emp.contracted_hours||0)>0?parseFloat(emp.contracted_hours)*presentDays:0;
   const totalBonus=mRecs.reduce((s,r)=>s+(parseFloat(r.bonus)||0),0);
@@ -5799,7 +5884,7 @@ async function renderEmpReport(){
   const C=cur();
   // Use saved payroll_summary for totals — single source of truth
   const _erSav=payrollSummaries.find(p=>p.employee_id===empId&&p.month===month&&p.year===year);
-  const recOT=_erSav?(parseFloat(_erSav.overtime_pay)||0):mRecs.filter(r=>isP(r.status)).reduce((s,r)=>s+calcPay(emp,r).ot,0);
+  const recOT=mRecs.filter(r=>isP(r.status)).reduce((s,r)=>s+calcPay(emp,r).ot,0);
   const totalPay=_erSav?(parseFloat(_erSav.base_pay)||0)+recOT+totalBonus:mRecs.filter(r=>isP(r.status)).reduce((s,r)=>s+calcPay(emp,r).base,0)+recOT+totalBonus;
   // Gross pay = what they'd earn if all days were full contracted hours (no deductions)
   var grossPay=totalPay;
@@ -6066,7 +6151,7 @@ async function renderEmpReport(){
   const sunCard=document.getElementById('erSunCard');
   if(suns.length===0)sunCard.style.display='none';
   else{sunCard.style.display='block';document.getElementById('erSunList').innerHTML=`<p style="font-size:13px;color:var(--txt2);margin-bottom:7px;">Worked <strong style="color:#4338ca;">${suns.length} Sunday${suns.length>1?'s':''}</strong></p><div style="display:flex;flex-wrap:wrap;gap:5px;">${suns.map(r=>`<span style="background:#e0e7ff;color:#4338ca;font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;">${fmtDate(r.date)} · ${r.hours||'?'}h</span>`).join('')}</div>`;}
-  let rows='';
+  let rows='';let _tHrs=0,_tOT=0,_tBonus=0,_tPay=0,_tDays=0;
   for(let d=1;d<=days;d++){
     const dt=new Date(year,month,d),key=dateKey(dt),rec=att.find(r=>r.date===key);
     const sun=isSun(dt),sat=isSat(dt);
@@ -6076,8 +6161,10 @@ async function renderEmpReport(){
     if(rec&&hasRate&&isP(rec.status)){const p=calcPay(emp,rec);const dayPay=p.base;const bonus=parseFloat(rec.bonus)||0;payInfo=`<span style="font-size:10px;color:var(--grn);font-weight:600;">${C}${(dayPay+p.ot+bonus).toFixed(2)}</span>`;}
     const sc=rec?`<span class="bdg b${rec.status}">${rec.status} — ${STATUSES.find(s=>s.c===rec.status)?.l||''}</span>`:(sun?'<span style="color:#a5b4fc;font-size:11px;">☀</span>':sat?'<span style="color:#c4b5fd;font-size:11px;">📅</span>':'—');
     rows+=`<tr style="${rowBg}"><td>${d}</td><td>${fmtDate(dt)}</td><td style="${sun?'color:#4338ca;font-weight:700;':sat?'color:#7c3aed;':''}">${dayLabel}</td><td>${sc}</td><td>${rec?.sign_in||'—'}</td><td>${rec?.sign_out||'—'}</td><td>${rec?.hours||'—'}</td><td style="color:${rec?.overtime?'var(--amb)':'inherit'};font-weight:${rec?.overtime?'700':'400'};">${rec?.overtime||'—'}</td><td style="color:${rec?.bonus?'var(--grn)':'inherit'};font-weight:${rec?.bonus?'700':'400'};">${rec?.bonus?C+parseFloat(rec.bonus).toFixed(2):'—'}</td><td>${payInfo}</td></tr>`;
+    if(rec&&isP(rec.status)){_tDays++;_tHrs+=parseFloat(rec.hours)||0;_tOT+=parseFloat(rec.overtime)||0;_tBonus+=parseFloat(rec.bonus)||0;if(hasRate){const _p=calcPay(emp,rec);_tPay+=_p.base+_p.ot+(parseFloat(rec.bonus)||0);}}
   }
-  document.getElementById('erTable').innerHTML=`<table style="border-collapse:collapse;"><thead style="position:sticky;top:0;z-index:5;"><tr style="background:var(--card);"><th style="background:var(--card);border-bottom:2px solid var(--bdr);">#</th><th>Date</th><th>Day</th><th>Status</th><th>In</th><th>Out</th><th>Hrs</th><th>OT</th><th>Bonus</th><th>Pay</th></tr></thead><tbody>${rows}</tbody></table>
+  const _footRow=`<tr style="border-top:2px solid var(--bdr);background:var(--card2);"><td colspan="3" style="padding:9px 10px;font-size:11px;font-weight:700;color:var(--txtm);letter-spacing:.05em;text-transform:uppercase;">Totals — ${_tDays} day${_tDays!==1?'s':''} worked</td><td></td><td></td><td></td><td style="padding:9px 10px;font-size:13px;font-weight:800;">${_tHrs.toFixed(1)}h</td><td style="padding:9px 10px;font-weight:700;color:var(--amb);">${_tOT?_tOT.toFixed(1)+'h':'—'}</td><td style="padding:9px 10px;font-weight:700;color:var(--grn);">${_tBonus?C+_tBonus.toFixed(2):'—'}</td><td style="padding:9px 10px;font-size:13px;font-weight:800;color:var(--grn);">${hasRate&&_tPay?C+_tPay.toFixed(2):'—'}</td></tr>`;
+  document.getElementById('erTable').innerHTML=`<table style="border-collapse:collapse;"><thead style="position:sticky;top:0;z-index:5;"><tr style="background:var(--card);"><th style="background:var(--card);border-bottom:2px solid var(--bdr);">#</th><th>Date</th><th>Day</th><th>Status</th><th>In</th><th>Out</th><th>Hrs</th><th>OT</th><th>Bonus</th><th>Pay</th></tr></thead><tbody>${rows}</tbody><tfoot>${_footRow}</tfoot></table>
   ${showExpenses?`
   <div style="margin-top:18px;border-top:2px solid var(--bdr);padding-top:14px;">
     <div style="font-size:13px;font-weight:700;margin-bottom:10px;display:flex;align-items:center;gap:8px;">
@@ -7671,6 +7758,7 @@ function setSettTab(tab,el){
     target.style.display='block';
   }
   if(tab==='data'){initExportUI();if(!_storageUsageLoaded){_storageUsageLoaded=true;loadStorageUsage();}}
+  if(tab==='exp'){renderCatManager();}
 }
 function loadSettings(){
   initExportUI();
@@ -7884,7 +7972,127 @@ function renderCatList(){
   el.innerHTML=cats.map((c,i)=>`<div style="display:flex;align-items:center;gap:5px;background:var(--card2);border:1px solid var(--bdr);border-radius:20px;padding:4px 11px;"><span style="font-size:12px;">${c}</span><button onclick="removeCat(${i})" style="background:none;border:none;color:var(--txtm);cursor:pointer;font-size:11px;"><i class="fa-solid fa-xmark"></i></button></div>`).join('');
 }
 async function addCat(){const inp=document.getElementById('newCat');const name=inp.value.trim();if(!name)return;const cats=[...(cfg.categories||[])];cats.push(name);await sbUpsertSettings({categories:cats});inp.value='';renderCatList();toast(`${name} added`,'s');}
-async function removeCat(idx){const cats=[...(cfg.categories||[])];cats.splice(idx,1);await sbUpsertSettings({categories:cats});renderCatList();}
+async function removeCat(idx){const cats=[...(cfg.categories||[])];cats.splice(idx,1);await sbUpsertSettings({categories:cats});renderCatList();renderCatManager();}
+
+// ── Category popup & manager ──────────────────────────────────────────────────
+function _lev(a,b){const m=a.length,n=b.length;if(!m)return n;if(!n)return m;const dp=Array.from({length:m+1},(_,i)=>Array.from({length:n+1},(_,j)=>j||i));for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)dp[i][j]=a[i-1]===b[j-1]?dp[i-1][j-1]:1+Math.min(dp[i-1][j],dp[i][j-1],dp[i-1][j-1]);return dp[m][n];}
+function ledCatBlur(rowId,val){
+  setTimeout(function(){
+    if(!val||!val.trim())return;
+    const v=val.trim();
+    const cats=cfg.categories||[];
+    if(cats.some(c=>c.toLowerCase()===v.toLowerCase()))return;
+    const vl=v.toLowerCase();
+    const suggestions=cats.filter(c=>{const cl=c.toLowerCase();return _lev(cl,vl)<=2||cl.includes(vl)||vl.includes(cl);}).slice(0,3);
+    _showCatWarn(rowId,v,suggestions);
+  },150);
+}
+function _showCatWarn(rowId,val,suggestions){
+  _hideCatWarn();
+  const inp=document.querySelector(`#ledrow-${rowId} .cat-inp`);if(!inp)return;
+  const rect=inp.getBoundingClientRect();
+  const w=document.createElement('div');
+  w.id='catNewWarn';
+  w.style.cssText=`position:fixed;left:${Math.min(rect.left,window.innerWidth-320)}px;top:${rect.bottom+4}px;z-index:9999;background:var(--card);border:1.5px solid var(--amb);border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,0.18);padding:11px 13px;min-width:270px;max-width:320px;`;
+  const escVal=val.replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  const sugHtml=suggestions.length?`<div style="margin-top:7px;font-size:11px;color:var(--txtm);">Did you mean?${suggestions.map(s=>`<button onclick="_applyCatSuggestion('${rowId}','${s.replace(/'/g,"\\'")}');_hideCatWarn();" style="margin-left:5px;padding:2px 8px;border-radius:10px;border:1px solid var(--bdr);background:var(--card2);color:var(--txt);font-size:11px;cursor:pointer;">${s}</button>`).join('')}</div>`:'';
+  w.innerHTML=`<div style="font-size:12px;font-weight:600;color:var(--amb);margin-bottom:5px;"><i class="fa-solid fa-triangle-exclamation"></i> Unknown category</div>
+<div style="font-size:12px;color:var(--txt);">Add <strong>${escVal}</strong> to your official list?</div>
+${sugHtml}
+<div style="display:flex;gap:7px;margin-top:9px;">
+  <button onclick="catAddNew('${rowId}','${escVal.replace(/'/g,"&#39;")}');_hideCatWarn();" style="flex:1;padding:5px 10px;border-radius:6px;border:none;background:var(--acc);color:#fff;font-size:12px;font-weight:600;cursor:pointer;"><i class="fa-solid fa-plus"></i> Add to list</button>
+  <button onclick="_hideCatWarn();" style="padding:5px 10px;border-radius:6px;border:1px solid var(--bdr);background:var(--card2);color:var(--txtm);font-size:12px;cursor:pointer;">Skip</button>
+</div>`;
+  document.body.appendChild(w);
+  const close=function(e){if(!w.contains(e.target))_hideCatWarn();};
+  setTimeout(()=>document.addEventListener('mousedown',close,{once:true}),100);
+}
+function _hideCatWarn(){const w=document.getElementById('catNewWarn');if(w)w.remove();}
+function _applyCatSuggestion(rowId,cat){
+  const inp=document.querySelector(`#ledrow-${rowId} .cat-inp`);
+  if(inp){inp.value=cat;inp.style.cssText=getCatStyle(cat);updateExp(rowId,'category',cat);}
+}
+async function catAddNew(rowId,val){
+  const cats=[...(cfg.categories||[])];
+  if(!cats.includes(val)){cats.push(val);await sbUpsertSettings({categories:cats});renderCatList();renderCatManager();toast(`"${val}" added to categories`,'s');}
+}
+
+async function renderCatManager(){
+  const body=document.getElementById('catManagerBody');if(!body)return;
+  const cats=cfg.categories||[];
+  const C=cur();
+  const stats={};
+  expenses.forEach(e=>{if(!e.category)return;if(!stats[e.category])stats[e.category]={count:0,total:0};stats[e.category].count++;stats[e.category].total+=parseFloat(e.amount)||0;});
+  const officialRows=cats.map((cat,i)=>{
+    const s=stats[cat]||{count:0,total:0};const cs=getCatStyle(cat);
+    return`<div class="cat-mgr-row" data-cat="${cat.replace(/"/g,'&quot;')}" style="display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--bdr);background:var(--card2);">
+      <span style="padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;flex-shrink:0;${cs}">${escapeHtml(cat)}</span>
+      <span style="flex:1;font-size:11px;color:var(--txtm);">${s.count} entr${s.count===1?'y':'ies'} · ${C}${s.total.toFixed(2)}</span>
+      <button onclick="catRenameMode('${cat.replace(/'/g,"\\'")}',this)" title="Rename" style="background:none;border:none;cursor:pointer;color:var(--txtm);padding:3px 6px;border-radius:4px;font-size:12px;"><i class="fa-solid fa-pencil"></i></button>
+      <button onclick="catMergeMode('${cat.replace(/'/g,"\\'")}',this)" title="Merge into another" style="background:none;border:none;cursor:pointer;color:var(--txtm);padding:3px 6px;border-radius:4px;font-size:12px;"><i class="fa-solid fa-code-merge"></i></button>
+      <button onclick="catDeleteCat('${cat.replace(/'/g,"\\'")}')" title="Delete" style="background:none;border:none;cursor:pointer;color:var(--red);padding:3px 6px;border-radius:4px;font-size:12px;"><i class="fa-solid fa-trash"></i></button>
+    </div>`;
+  }).join('');
+  const orphans=Object.keys(stats).filter(c=>!cats.includes(c)).sort();
+  const orphanHtml=orphans.length?`<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bdr);">
+    <div style="font-size:11px;font-weight:700;color:var(--amb);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;"><i class="fa-solid fa-triangle-exclamation"></i> Orphans — in expenses but not your official list</div>
+    ${orphans.map(cat=>{const s=stats[cat];const cs=`background:var(--ambl);color:var(--amb);border:1px solid rgba(217,119,6,0.3);`;
+      return`<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;border:1px solid rgba(217,119,6,0.3);background:var(--ambl);margin-bottom:6px;">
+        <span style="padding:3px 10px;border-radius:12px;font-size:12px;font-weight:700;flex-shrink:0;${cs}">${escapeHtml(cat)}</span>
+        <span style="flex:1;font-size:11px;color:var(--amb);">${s.count} entr${s.count===1?'y':'ies'} · ${C}${s.total.toFixed(2)}</span>
+        <button onclick="catAddToOfficial('${cat.replace(/'/g,"\\'")}',this)" style="font-size:11px;padding:3px 8px;border-radius:5px;border:1px solid rgba(217,119,6,0.4);background:var(--ambl);color:var(--amb);cursor:pointer;"><i class="fa-solid fa-plus"></i> Add</button>
+        <button onclick="catMergeMode('${cat.replace(/'/g,"\\'")}',this)" title="Merge" style="background:none;border:none;cursor:pointer;color:var(--amb);padding:3px 6px;font-size:12px;"><i class="fa-solid fa-code-merge"></i></button>
+      </div>`;}).join('')}
+  </div>`:'<div style="margin-top:10px;font-size:11px;color:var(--grn);"><i class="fa-solid fa-circle-check"></i> No orphan categories — everything is clean!</div>';
+  body.innerHTML=`<div style="display:flex;flex-direction:column;gap:6px;">${officialRows||'<div style="font-size:12px;color:var(--txtm);">No categories yet.</div>'}</div>${orphanHtml}`;
+}
+function catRenameMode(oldName,btn){
+  const row=btn?.closest('.cat-mgr-row');if(!row)return;
+  const cats=cfg.categories||[];const others=cats.filter(c=>c!==oldName);
+  row.innerHTML=`<input id="catRenameInp" type="text" value="${oldName.replace(/"/g,'&quot;')}" style="flex:1;padding:5px 9px;border:1.5px solid var(--acc);border-radius:6px;font-size:13px;font-family:inherit;color:var(--txt);background:var(--card);">
+    <button onclick="catRenameConfirm('${oldName.replace(/'/g,"\\'")}',document.getElementById('catRenameInp').value)" style="padding:4px 10px;border-radius:5px;border:none;background:var(--acc);color:#fff;font-size:12px;cursor:pointer;">Save</button>
+    <button onclick="renderCatManager()" style="padding:4px 10px;border-radius:5px;border:1px solid var(--bdr);background:var(--card2);color:var(--txtm);font-size:12px;cursor:pointer;">Cancel</button>`;
+  document.getElementById('catRenameInp')?.focus();
+}
+async function catRenameConfirm(oldName,newName){
+  newName=(newName||'').trim();if(!newName||newName===oldName){renderCatManager();return;}
+  const cats=[...(cfg.categories||[])];const idx=cats.indexOf(oldName);if(idx<0){renderCatManager();return;}
+  cats[idx]=newName;
+  await sbUpsertSettings({categories:cats});
+  await sb.from('expenses').update({category:newName}).eq('category',oldName);
+  expenses.forEach(e=>{if(e.category===oldName)e.category=newName;});
+  renderCatList();renderCatManager();renderLedger();toast(`Renamed "${oldName}" → "${newName}"`,'s');
+}
+function catMergeMode(fromName,btn){
+  const row=btn?.closest('.cat-mgr-row,[data-cat]');if(!row)return;
+  const cats=cfg.categories||[];const others=cats.filter(c=>c!==fromName);
+  if(!others.length){toast('Need at least 2 categories to merge','e');return;}
+  const sel=others.map(c=>`<option value="${c.replace(/"/g,'&quot;')}">${escapeHtml(c)}</option>`).join('');
+  row.innerHTML=`<div style="font-size:12px;color:var(--txt);flex:1;">Merge <strong>${escapeHtml(fromName)}</strong> into:</div>
+    <select id="catMergeSel" style="padding:4px 8px;border:1px solid var(--bdr);border-radius:6px;font-size:12px;font-family:inherit;background:var(--card);color:var(--txt);">${sel}</select>
+    <button onclick="catMergeConfirm('${fromName.replace(/'/g,"\\'")}',document.getElementById('catMergeSel').value)" style="padding:4px 10px;border-radius:5px;border:none;background:var(--pur,#7c3aed);color:#fff;font-size:12px;cursor:pointer;"><i class="fa-solid fa-code-merge"></i> Merge</button>
+    <button onclick="renderCatManager()" style="padding:4px 10px;border-radius:5px;border:1px solid var(--bdr);background:var(--card2);color:var(--txtm);font-size:12px;cursor:pointer;">Cancel</button>`;
+}
+async function catMergeConfirm(fromName,toName){
+  if(!toName||toName===fromName){renderCatManager();return;}
+  if(!await confirmAsync(`Merge all "${fromName}" expenses into "${toName}"? This cannot be undone.`)){renderCatManager();return;}
+  const cats=[...(cfg.categories||[])].filter(c=>c!==fromName);
+  await sbUpsertSettings({categories:cats});
+  await sb.from('expenses').update({category:toName}).eq('category',fromName);
+  expenses.forEach(e=>{if(e.category===fromName)e.category=toName;});
+  renderCatList();renderCatManager();renderLedger();toast(`Merged "${fromName}" → "${toName}"`,'s');
+}
+async function catDeleteCat(name){
+  const stats={};expenses.forEach(e=>{if(e.category===name)stats.count=(stats.count||0)+1;});
+  const warn=stats.count?` Warning: ${stats.count} expense${stats.count===1?' has':'s have'} this category — they will not be deleted, just left uncategorised.`:'';
+  if(!await confirmAsync(`Remove category "${name}" from your official list?${warn}`))return;
+  const cats=[...(cfg.categories||[])].filter(c=>c!==name);
+  await sbUpsertSettings({categories:cats});renderCatList();renderCatManager();toast(`"${name}" removed`,'s');
+}
+async function catAddToOfficial(name,btn){
+  const cats=[...(cfg.categories||[])];if(cats.includes(name)){toast('Already in list','e');return;}
+  cats.push(name);await sbUpsertSettings({categories:cats});renderCatList();renderCatManager();toast(`"${name}" added to official list`,'s');
+}
 
 // ═══════════════════════════════════════════════════
 // DOCUMENTS
@@ -9931,7 +10139,8 @@ async function scanLedReceiptWithAI(expId){
       toast('AI scan works on image or PDF receipts only','e');return;
     }
     const yr=new Date().getFullYear();
-    const prompt=`You are a receipt scanner for a UK electrical business. ${imageParts.length>1?`You are given ${imageParts.length} images which are consecutive PAGES OF THE SAME receipt/invoice — read them together as one document (the total is often on the last page). `:''}Return ONLY a JSON object, no markdown: {"merchant":"store name","amount":0.00,"date":"YYYY-MM-DD","category":"Materials|Fuel|Food & Drink|Tools|Parking|Accommodation|Other","vat_amount":0.00,"items":"item list"}. amount=total paid. date in YYYY-MM-DD assume year ${yr} if not shown. merchant=shop name only. null if unclear. items=the individual line items on the receipt, ONE PER LINE separated by \\n (like a real itemized receipt), each formatted as "QTYx Item name" with quantities where shown, e.g. "2x cable ties\\n1x 10mm drill bit\\n1x junction box" — null if the receipt doesn't show itemized lines (e.g. fuel, parking).`;
+    const _aiCats=(cfg.categories&&cfg.categories.length?cfg.categories:['Materials','Fuel','Food & Drink','Tools','Parking','Accommodation','Other']).join('|');
+    const prompt=`You are a receipt scanner for a UK electrical business. ${imageParts.length>1?`You are given ${imageParts.length} images which are consecutive PAGES OF THE SAME receipt/invoice — read them together as one document (the total is often on the last page). `:''}Return ONLY a JSON object, no markdown: {"merchant":"store name","amount":0.00,"date":"YYYY-MM-DD","category":"${_aiCats}","vat_amount":0.00,"items":"item list"}. amount=total paid. date in YYYY-MM-DD assume year ${yr} if not shown. merchant=shop name only. null if unclear. items=the individual line items on the receipt, ONE PER LINE separated by \\n (like a real itemized receipt), each formatted as "QTYx Item name" with quantities where shown, e.g. "2x cable ties\\n1x 10mm drill bit\\n1x junction box" — null if the receipt doesn't show itemized lines (e.g. fuel, parking).`;
     // Same retry/fallback pattern as the employee app: a few quick retries on the
     // high-quota free model, then one try on a separate model (its own quota and
     // server capacity) if that's still down. Bail immediately on 429 — quota
@@ -10180,7 +10389,8 @@ async function _bulkScanAndInsert(file,idx){
   if(isPdf){const cv=await pdfToJpegParts(file,4);imageParts=cv.parts.map(p=>({inline_data:{mime_type:p.mime,data:p.b64}}));}
   else{const b64=await new Promise((res,rej)=>{const rd=new FileReader();rd.onload=()=>res(rd.result.split(',')[1]);rd.onerror=rej;rd.readAsDataURL(file);});imageParts=[{inline_data:{mime_type:mt,data:b64}}];}
   const yr=new Date().getFullYear();
-  const prompt=`You are a receipt scanner for a UK electrical business.${imageParts.length>1?` You are given ${imageParts.length} images which are consecutive PAGES OF THE SAME receipt/invoice — read them together as one document (the total is often on the last page). `:''}Return ONLY a JSON object, no markdown: {"merchant":"store name","amount":0.00,"date":"YYYY-MM-DD","category":"Materials|Fuel|Food & Drink|Tools|Parking|Accommodation|Other","vat_amount":0.00,"items":"item list"}. amount=total paid. date in YYYY-MM-DD assume year ${yr} if not shown. merchant=shop name only. null if unclear. items=the individual line items ONE PER LINE separated by \\n, formatted as "QTYx Item name", null if not itemized.`;
+  const _aiCats2=(cfg.categories&&cfg.categories.length?cfg.categories:['Materials','Fuel','Food & Drink','Tools','Parking','Accommodation','Other']).join('|');
+  const prompt=`You are a receipt scanner for a UK electrical business.${imageParts.length>1?` You are given ${imageParts.length} images which are consecutive PAGES OF THE SAME receipt/invoice — read them together as one document (the total is often on the last page). `:''}Return ONLY a JSON object, no markdown: {"merchant":"store name","amount":0.00,"date":"YYYY-MM-DD","category":"${_aiCats2}","vat_amount":0.00,"items":"item list"}. amount=total paid. date in YYYY-MM-DD assume year ${yr} if not shown. merchant=shop name only. null if unclear. items=the individual line items ONE PER LINE separated by \\n, formatted as "QTYx Item name", null if not itemized.`;
   let result={};
   try{
     const resp=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent?key=${cfg.gemini_key}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[...imageParts,{text:prompt}]}]})});
