@@ -2864,7 +2864,7 @@ async function scanReceiptWithAI(target){
         resp=await fetch(SUPABASE_URL+'/functions/v1/gemini-scan',{
           method:'POST',
           headers:{'Content-Type':'application/json','Authorization':'Bearer '+_SB_ANON},
-          body:JSON.stringify({imageParts,model,pageCount:imageParts.length})
+          body:JSON.stringify({imageParts,model,pageCount:imageParts.length,categories:cfg.categories||[]})
         }).catch(networkErr=>{lastErrBody=String(networkErr);return null;});
         if(resp&&resp.ok)return{resp,lastErrBody:null};
         if(resp){lastErrBody=await resp.text().catch(()=>'');console.warn(`Gemini (${model}) attempt ${attempt}/${maxAttempts} failed (${resp.status}):`,lastErrBody);}
