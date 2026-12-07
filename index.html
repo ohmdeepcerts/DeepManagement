@@ -7989,7 +7989,7 @@ function ledCatBlur(rowId,val){
 }
 function _showCatWarn(rowId,val,suggestions){
   _hideCatWarn();
-  const inp=document.querySelector(`#ledrow-${rowId} .cat-inp`);if(!inp)return;
+  const inp=document.querySelector(`#ledrow-${rowId} .cat-inp`)||document.querySelector(`[data-exp-id="${rowId}"] .cat-inp`);if(!inp)return;
   const rect=inp.getBoundingClientRect();
   const w=document.createElement('div');
   w.id='catNewWarn';
@@ -8009,7 +8009,7 @@ ${sugHtml}
 }
 function _hideCatWarn(){const w=document.getElementById('catNewWarn');if(w)w.remove();}
 function _applyCatSuggestion(rowId,cat){
-  const inp=document.querySelector(`#ledrow-${rowId} .cat-inp`);
+  const inp=document.querySelector(`#ledrow-${rowId} .cat-inp`)||document.querySelector(`[data-exp-id="${rowId}"] .cat-inp`);
   if(inp){inp.value=cat;inp.style.cssText=getCatStyle(cat);updateExp(rowId,'category',cat);}
 }
 async function catAddNew(rowId,val){
